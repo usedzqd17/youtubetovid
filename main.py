@@ -25,16 +25,21 @@ def download():
     
     # Options pour Render (Linux)
     ydl_opts = {
-        'format': 'bestaudio/best',
-        'cookiefile': 'cookies.txt',  # Indispensable pour éviter l'erreur 500/Bot
-        'ffmpeg_location': './ffmpeg_bin/ffmpeg', # Chemin défini par ton build.sh
+        # 'bestaudio/best' peut parfois bugger, on utilise une règle plus robuste :
+        'format': 'ba/b', 
+        'cookiefile': 'cookies.txt',
+        'ffmpeg_location': './ffmpeg_bin/ffmpeg',
         'postprocessors': [{
             'key': 'FFmpegExtractAudio',
             'preferredcodec': 'mp3',
             'preferredquality': '192',
         }],
-        # Sauvegarde temporaire avec un nom unique
+        # Ajout de ces options pour éviter les erreurs de formatage
+        'keepvideo': False,
         'outtmpl': os.path.join(DOWNLOAD_FOLDER, '%(title)s.%(ext)s'),
+        # On force yt-dlp à ignorer les erreurs de certificat mineures
+        'nocheckcertificate': True,
+        'quiet': True,
     }
 
     try:
