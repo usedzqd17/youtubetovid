@@ -1,7 +1,6 @@
-from flask import Flask, request, send_file, render_template_string
-import yt_dlp
 import os
-import uuid
+from flask import Flask, render_template, request, send_file, after_this_request
+from yt_dlp import YoutubeDL
 
 app = Flask(__name__)
 
@@ -10,45 +9,54 @@ DOWNLOAD_FOLDER = 'downloads'
 if not os.path.exists(DOWNLOAD_FOLDER):
     os.makedirs(DOWNLOAD_FOLDER)
 
-HTML_TEMPLATE = '''
-<!DOCTYPE html>
-<html>
-<head><title>YT to MP3</title></head>
-<body>
-    <h1>YouTube to MP3 Converter</h1>
-    <form method="POST" action="/download">
-        <input type="text" name="url" placeholder="URL YouTube" style="width:300px;">
-        <button type="submit">Convertir</button>
-    </form>
-</body>
-</html>
-'''
-
 @app.route('/')
 def index():
-    return render_template_string(HTML_TEMPLATE)
+    return '''
+    <h1>YouTube to MP3 Converter</h1>
+    <form action="/download" method="post">
+        <input type="text" name="url" placeholder="Lien YouTube" style="width: 300px;">
+        <button type="submit">Convertir</button>
+    </form>
+    '''
 
 @app.route('/download', methods=['POST'])
 def download():
-    url = request.form.get('url')
-    unique_id = str(uuid.uuid4())
-    filename = f"{unique_id}.mp3"
-    path = os.path.join(DOWNLOAD_FOLDER, filename)
-
+    video_url = request.form.get('url')
+    
+    # Options pour Render (Linux)
     ydl_opts = {
         'format': 'bestaudio/best',
-        'outtmpl': os.path.join(DOWNLOAD_FOLDER, unique_id),
+        'cookiefile': 'cookies.txt',  # Indispensable pour éviter l'erreur 500/Bot
+        'ffmpeg_location': './ffmpeg_bin/ffmpeg', # Chemin défini par ton build.sh
         'postprocessors': [{
             'key': 'FFmpegExtractAudio',
             'preferredcodec': 'mp3',
             'preferredquality': '192',
         }],
+        # Sauvegarde temporaire avec un nom unique
+        'outtmpl': os.path.join(DOWNLOAD_FOLDER, '%(title)s.%(ext)s'),
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([url])
-    
-    return send_file(path, as_attachment=True, download_name="musique.mp3")
+    try:
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(video_url, download=True)
+            # On récupère le nom exact du fichier créé
+            file_path = ydl.prepare_filename(info).replace('.webm', '.mp3').replace('.m4a', '.mp3')
+
+        @after_this_request
+        def remove_file(response):
+            try:
+                os.remove(file_path)
+            except Exception as error:
+                app.logger.error(f"Erreur suppression fichier: {error}")
+            return response
+
+        return send_file(file_path, as_attachment=True)
+
+    except Exception as e:
+        return f"Erreur critique : {str(e)}", 500
 
 if __name__ == "__main__":
-    app.run(host='0.0.0.0', port=int(os.environ.get("PORT", 5000)))
+    # Render utilise la variable d'environnement PORT
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host='0.0.0.0', port=port)
